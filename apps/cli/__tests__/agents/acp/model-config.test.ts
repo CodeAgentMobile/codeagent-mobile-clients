@@ -127,6 +127,30 @@ describe('AcpClient — native model config capture (list_models source)', () =>
   });
 });
 
+describe('AcpClient.getCurrentModelLabel — the welcome card names the model in words', () => {
+  it("returns the current option's human name, not its raw id", () => {
+    const client = makeClient();
+    (client as unknown as ClientInternals).captureModelConfig([
+      {
+        ...MODEL_SELECT_OPTION,
+        currentValue: 'default[]',
+        options: [
+          { value: 'default[]', name: 'Auto' },
+          { value: 'gpt-5', name: 'GPT-5' },
+        ],
+      },
+    ]);
+    expect(client.getCurrentModelId()).toBe('default[]');
+    expect(client.getCurrentModelLabel()).toBe('Auto');
+  });
+
+  it('is undefined when the agent exposes no model config option', () => {
+    const client = makeClient();
+    (client as unknown as ClientInternals).captureModelConfig([MODE_SELECT_OPTION]);
+    expect(client.getCurrentModelLabel()).toBeUndefined();
+  });
+});
+
 describe('AcpClient.setModel — native session/set_config_option', () => {
   it('sends set_session_config_option with the captured model configId + selected value, and tracks current', async () => {
     const client = makeClient();

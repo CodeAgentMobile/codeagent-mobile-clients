@@ -1708,7 +1708,12 @@ export async function runAcpSession(opts: AcpRunnerOptions): Promise<void> {
   }
   opts.onHandshakeSettled?.();
   let acpSessionId = handshake.sessionId;
-  const { initialize, model: handshakeModel, tier: handshakeTier } = handshake;
+  const {
+    initialize,
+    model: handshakeModel,
+    modelLabel: handshakeModelLabel,
+    tier: handshakeTier,
+  } = handshake;
   // Swappable on agent switch — the new adapter's handshake replaces them.
   let agentCaps = initialize.agentCapabilities;
   log.trace(
@@ -1757,13 +1762,11 @@ export async function runAcpSession(opts: AcpRunnerOptions): Promise<void> {
     // A fresh pairing is somebody's FIRST turn — greeting them with "back"
     // is plainly wrong and was the top confusion in new-user recordings.
     title: bannerTitle(resumedPriorConversation),
-    // Subtitle = "<display name> · <model>" when we know the model
-    // (codex-acp returns `currentModelId` on newSession; claude /
-    // gemini adapters omit it). Falls back to `<display name>`
-    // alone so the card never renders with a dangling separator.
+    // Subtitle = "<display name> · <model>" when the agent names a real
+    // model, else just "<display name>" (see buildBannerSubtitle).
     subtitle: initialManagedId
       ? `${MANAGED_PROVIDER_DISPLAY_NAMES[initialManagedId]} · ${MANAGED_AGENT_SUBTITLE}`
-      : buildBannerSubtitle(opts.agent, acpSessionId, handshakeModel, handshakeTier),
+      : buildBannerSubtitle(opts.agent, handshakeModel, handshakeTier, handshakeModelLabel),
     // A human location, NOT the raw cwd. On a self-hosted box the cwd is
     // `/home/box/.codeam/self-hosted/<uuid>` and on a codespace it's a UUID
     // directory — both are noise to the user and leak internal layout.
@@ -2183,7 +2186,7 @@ export async function runAcpSession(opts: AcpRunnerOptions): Promise<void> {
         ? MANAGED_AGENT_SUBTITLE
         : swapOpts.house
           ? HOUSE_AGENT_SUBTITLE
-          : buildBannerSubtitle(nextAgent, hs.sessionId, hs.model, hs.tier),
+          : buildBannerSubtitle(nextAgent, hs.model, hs.tier, hs.modelLabel),
       path: swapOpts.house ? '' : bannerLocation(opts.cwd),
       done: true,
     });
@@ -2503,21 +2506,6 @@ export async function handleCommand(
   await dispatchAcpCommand(assembleAcpCommandContext(session, cmd));
 }
 
-/**
- * Build the "welcome card" subtitle line. Pulls the agent's display
- * name from {@link AGENT_REGISTRY} (always available) and folds in
- * the adapter-advertised model + service tier when the adapter
- * surfaced them on `newSession` (codex-acp today; claude-agent-acp
- * and gemini --acp omit those fields).
- *
- * Shape variants:
- *   - Model + tier:   "Codex CLI · gpt-5 · plus"
- *   - Model only:     "Codex CLI · gpt-5"
- *   - Neither:        "Claude Code · ACP · <shortSessionId>"
- *                     (session-id suffix only kicks in here so the
- *                     bubble still gives users a debug handle when
- *                     the adapter omits model metadata).
- */
 export function bannerTitle(resumed: boolean): string {
   return resumed ? 'Welcome back!' : 'Welcome!';
 }
@@ -2536,21 +2524,51 @@ export function bannerLocation(cwd: string): string {
   return `Ready in ${resolveRepoName(cwd)}`;
 }
 
+const BANNER_SEPARATOR = ' · ';
+const BRACKET_SUFFIX = /\[[^\]]*\]$/;
+const BARE_ID = /^[0-9a-f]{6,}$/i;
+
+/**
+ * One subtitle segment in plain words, or `undefined` when it names nothing.
+ * A `[…]` parameter suffix goes (Cursor's model id is `default[]`), and
+ * placeholders (`default`, `acp`, a bare hex id) are dropped. Same rules as
+ * the app's `humanBannerSubtitle`, which cleans what older CLIs still send.
+ */
+function humanBannerSegment(value: unknown): string | undefined {
+  const raw = nonEmptyString(value);
+  if (!raw) return undefined;
+  const segment = raw.trim().replace(BRACKET_SUFFIX, '').trim();
+  const lower = segment.toLowerCase();
+  if (lower === '' || lower === 'default' || lower === 'acp' || BARE_ID.test(segment)) {
+    return undefined;
+  }
+  return segment;
+}
+
+/**
+ * Build the "welcome card" subtitle line: the agent's display name from
+ * {@link AGENT_REGISTRY}, then the model and service tier when the agent names
+ * real ones. The model's human label (the select option's `name`) wins over
+ * its raw id.
+ *
+ * Shape variants:
+ *   - Model + tier:   "Codex CLI · gpt-5 · plus"
+ *   - Model only:     "Codex CLI · gpt-5"
+ *   - Neither:        "Claude Code"
+ *
+ * `model`/`tier`/`modelLabel` come off the ACP wire through casts, so a
+ * non-string (an empty array was observed) is treated as absent rather than
+ * stringified into the label. Never "ACP · <session id>": that is plumbing.
+ */
 export function buildBannerSubtitle(
   agentId: AgentId,
-  acpSessionId: string,
   model: string | undefined,
   tier: string | undefined,
+  modelLabel?: string,
 ): string {
-  const meta = AGENT_REGISTRY[agentId];
-  const displayName = meta?.displayName ?? agentId;
-  // Re-narrow at the render site. `model`/`tier` are typed through casts on the
-  // ACP wire, so a non-string (an empty ARRAY was observed) reaches here with a
-  // clean type but stringifies into the label — "Cursor Agent · default[]" and
-  // a dangling "· " separator, because `[]` is truthy and `String([])` is ''.
-  const m = nonEmptyString(model);
-  const t = nonEmptyString(tier);
-  if (m && t) return `${displayName} · ${m} · ${t}`;
-  if (m) return `${displayName} · ${m}`;
-  return `${displayName} · ACP · ${acpSessionId.slice(0, 8)}`;
+  const displayName = AGENT_REGISTRY[agentId]?.displayName ?? agentId;
+  const modelName = humanBannerSegment(modelLabel) ?? humanBannerSegment(model);
+  return [displayName, modelName, humanBannerSegment(tier)]
+    .filter((s): s is string => s !== undefined)
+    .join(BANNER_SEPARATOR);
 }
