@@ -77,6 +77,9 @@ export interface AcpStartResult {
    *  config option (the `category:'model'` `SessionConfigSelect`'s `currentValue`)
    *  on newSession. `undefined` when the agent exposes no model config option. */
   model?: string;
+  /** The human name the agent gives {@link model} (the select option's `name`,
+   *  e.g. `Auto` for Cursor's `default[]`). `undefined` when it names none. */
+  modelLabel?: string;
   /** Plan / service tier label the adapter advertises (`plus`, `pro`, …). */
   tier?: string;
 }
@@ -834,6 +837,7 @@ export class AcpClient {
         sessionId: newSession.sessionId,
         initialize,
         model: this.currentModelId,
+        modelLabel: this.getCurrentModelLabel(),
         tier,
       };
     } catch (err) {
@@ -1583,6 +1587,11 @@ export class AcpClient {
   /** The native model select's current value (or undefined if none advertised). */
   getCurrentModelId(): string | undefined {
     return this.currentModelId;
+  }
+
+  /** The agent's own name for the current model (its option `name`), if any. */
+  getCurrentModelLabel(): string | undefined {
+    return this.availableModels.find((m) => m.id === this.currentModelId)?.label;
   }
 
   /**
