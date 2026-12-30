@@ -95,7 +95,7 @@ Releases are tag-triggered. Pushing a tag `vX.Y.Z`:
 
 The JetBrains plugin is built and attached to the GitHub Release, but the upload to the JetBrains Marketplace stays manual for now.
 
-See [.github/workflows/release.yml](.github/workflows/release.yml) for the full pipeline. Only maintainers with access to the publishing secrets (`NPM_TOKEN`, `VSCE_PAT`, `OVSX_TOKEN`) can cut releases.
+See [.github/workflows/release.yml](.github/workflows/release.yml) for the full pipeline. Only maintainers can cut releases: npm and the VS Code Marketplace trust this workflow (OIDC), Open VSX and JetBrains use repo secrets.
 
 ## Code of conduct
 

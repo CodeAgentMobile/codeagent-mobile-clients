@@ -638,6 +638,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      id-token: write # Marketplace trusted publishing (OIDC) — no VSCE_PAT
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -645,8 +646,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: 20
-          registry-url: 'https://registry.npmjs.org'
+          node-version: 22
 
       - name: Patch VS Code plugin version
         working-directory: apps/vsc-plugin
@@ -679,11 +679,16 @@ jobs:
       # (`v2.75.5 already exists`) sin llegar nunca al segundo — la version se
       # quedo fuera de Open VSX hasta el siguiente release. Un reintento tiene
       # que poder avanzar por los pasos ya hechos.
+      # Auth: Marketplace trusted publishing. The publisher CodeAgentMobile
+      # trusts this repo's `release.yml` (marketplace.visualstudio.com/manage →
+      # Trusted Publishing). Azure retires the global PATs this used on
+      # 2027-01-27. `--oidc` needs vsce >= 4.0 and Node >= 22, so only this
+      # step runs v4; packaging keeps the version pinned in apps/vsc-plugin.
       - name: Publish VS Code plugin to Marketplace
         working-directory: apps/vsc-plugin
         run: |
           set +e
-          OUT=$(npx --no-install @vscode/vsce publish --no-dependencies --pat "$VSCE_PAT" \
+          OUT=$(npx --yes @vscode/vsce@4.1.1 publish --no-dependencies --oidc \
             --packagePath "codeagent-mobile-${{ needs.setup.outputs.version }}.vsix" 2>&1)
           CODE=$?
           echo "$OUT"
@@ -691,8 +696,6 @@ jobs:
             echo "$OUT" | grep -qi 'already exists' || exit $CODE
             echo "→ ya publicado en el Marketplace; sigo."
           fi
-        env:
-          VSCE_PAT: ${{ secrets.VSCE_PAT }}
 
       - name: Publish VS Code plugin to Open VSX
         working-directory: apps/vsc-plugin
