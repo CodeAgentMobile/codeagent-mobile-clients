@@ -171,12 +171,12 @@ registry (`npm view codeam-cli@<version>` + `npm view @codeam/shared@<version>`)
 and fails the run if either package is missing — a green release now means npm
 actually serves it, not merely that the publish job exited 0.
 
-> ⚠️ **If `npm view codeam-cli version` lags the latest git tag, check `NPM_TOKEN`
-> expiry first — granular npm tokens expire after 90 days.** That is what silently
-> broke v2.65.8 → v2.65.11 (four releases over four days: the publish jobs went
-> red, nobody watched the Actions tab, and npm stayed on 2.65.7). Mint a fresh
-> **Automation** token with publish rights on `codeam-cli` **and** the `@codeam`
-> scope, update the `NPM_TOKEN` repo secret, and re-run the failed jobs — the
+> ⚠️ **If `npm view codeam-cli version` lags the latest git tag, check the npm
+> trusted publisher first.** Releases authenticate with OIDC: `codeam-cli` and
+> `@codeam/shared` must each trust this repo's `release.yml` on npmjs.com, with
+> both **npm publish** and **npm dist-tag** allowed. There is no `NPM_TOKEN` any
+> more; its expiry silently broke v2.65.8 → v2.65.11 and v2.76.61. Fix the
+> publisher settings and re-run the failed jobs — the
 > publish steps are idempotent, so retries are safe.
 
 Any failing job in the release workflow also posts to Discord via the

@@ -83,18 +83,19 @@ jobs:
   # and never resolve the published artifact. A failure here must never
   # block a client release.
   #
-  # ⚠️ If this job fails on `npm publish`, the most likely cause is that
-  # the NPM_TOKEN repo secret lacks publish rights on the @codeam npm
-  # scope (historically it only published the unscoped `codeam-cli`).
-  # Fix: mint an Automation token with publish access to the @codeam
-  # scope (it already owns @codeam/ide-*), update the NPM_TOKEN secret,
-  # and re-run this job — the version guard makes retries idempotent.
+  # Auth: npm trusted publishing (OIDC). Each package trusts this repo's
+  # `release.yml` on npmjs.com, so there is no NPM_TOKEN to expire. ⚠️ The
+  # trust must allow BOTH `npm publish` and `npm dist-tag` (off by default):
+  # the `gate` job moves `next` and `latest`. If npm refuses, check the
+  # package's trusted publisher settings, then re-run the failed job — the
+  # version guard makes retries idempotent.
   publish-shared:
     name: Publish @codeam/shared to npm
     needs: setup
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      id-token: write # npm trusted publishing (OIDC) — no NPM_TOKEN
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -102,8 +103,10 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: 20
-          registry-url: 'https://registry.npmjs.org'
+          node-version: 22
+
+      - name: npm with trusted publishing (dist-tag needs >= 11.21)
+        run: npm install -g npm@11.21.3
 
       - name: Patch shared version
         working-directory: packages/shared
@@ -127,7 +130,6 @@ jobs:
       - name: Publish @codeam/shared to npm
         working-directory: packages/shared
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           VERSION: ${{ needs.setup.outputs.version }}
         run: |
           # Idempotent publish — same guard as the CLI job: skip when this
@@ -146,6 +148,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      id-token: write # npm trusted publishing (OIDC) — no NPM_TOKEN
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -153,8 +156,10 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: 20
-          registry-url: 'https://registry.npmjs.org'
+          node-version: 22
+
+      - name: npm with trusted publishing (dist-tag needs >= 11.21)
+        run: npm install -g npm@11.21.3
 
       - name: Patch CLI version
         working-directory: apps/cli
@@ -189,7 +194,6 @@ jobs:
       - name: Publish CLI to npm
         working-directory: apps/cli
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           VERSION: ${{ needs.setup.outputs.version }}
           # `npm publish` triggers `prepublishOnly: "npm run build"`,
           # which re-runs tsup. Without these env vars present the
@@ -300,7 +304,8 @@ jobs:
     permissions:
       contents: read
       packages: write
-      # The OIDC token "Announce the release" presents to the backend.
+      # npm trusted publishing (the dist-tag moves) + the token "Announce the
+      # release" presents to the backend.
       id-token: write
     env:
       VERSION: ${{ needs.setup.outputs.version }}
@@ -310,8 +315,10 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: 20
-          registry-url: 'https://registry.npmjs.org'
+          node-version: 22
+
+      - name: npm with trusted publishing (dist-tag needs >= 11.21)
+        run: npm install -g npm@11.21.3
 
       - name: Log in to GHCR
         run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
@@ -320,8 +327,6 @@ jobs:
       # (CODEAM_FLEET_BOX_TAG=next on fleet-1's codeam-fleet-dev unit); npm
       # `next` is the channel for anyone who wants to try the candidate.
       - name: Arm `next` with this version (npm + Box image)
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           set -euo pipefail
           # `next` never moves backwards either (the dev fleet runs `codeam-box:next`).
@@ -397,8 +402,6 @@ jobs:
 
       - name: Canary red → `next` back to `latest` (dev runs what prod runs)
         if: failure()
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           set -uo pipefail
           CLI_LATEST=$(npm view codeam-cli dist-tags.latest)
@@ -410,7 +413,6 @@ jobs:
 
       - name: Promote to `latest` (npm + Box image)
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           BYPASS: ${{ vars.CLI_RELEASE_GATE == 'bypass' }}
         run: |
           set -euo pipefail
@@ -999,10 +1001,10 @@ jobs:
           done
           if [ -n "$MISSING" ]; then
             echo "::error::Release ${GITHUB_REF_NAME} is INCOMPLETE — missing on npm:$MISSING." \
-                 "Most likely cause: the NPM_TOKEN repo secret expired (granular npm" \
-                 "tokens expire after 90 days). Mint a new Automation token with publish" \
-                 "rights on codeam-cli AND the @codeam scope, update NPM_TOKEN, then" \
-                 "re-run the failed jobs — the publish guards make retries idempotent."
+                 "Most likely cause: npm refused the trusted publisher. Check on npmjs.com that" \
+                 "codeam-cli AND @codeam/shared trust this repo's release.yml with npm publish" \
+                 "and npm dist-tag allowed, then re-run the failed jobs — the publish guards" \
+                 "make retries idempotent."
             exit 1
           fi
 
@@ -1045,7 +1047,7 @@ jobs:
           add "release"           "$R_RELEASE"
           add "verify-published"  "$R_VERIFY"
           [ -n "$FAILED" ] || FAILED=" (see the run)"
-          HINT="If a publish job failed, check NPM_TOKEN expiry first (granular npm tokens last 90 days)."
+          HINT="If a publish job failed, check the npm trusted publisher of codeam-cli and @codeam/shared first (release.yml, publish + dist-tag allowed)."
           if [ "$R_GATE" = "failure" ]; then
             HINT="Release gate RED: the journey canary failed on dev with this version — npm \`latest\` and codeam-box:latest were NOT moved (\`next\` was reset to latest). Fix forward with the next tag, or re-run the gate job once dev is healthy."
           fi
