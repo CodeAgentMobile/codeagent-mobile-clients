@@ -4,6 +4,12 @@ All notable changes to `codeam-cli` are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.76.63] — 2026-12-30
+
+### CI
+
+- **release:** Publish to npm with trusted publishing (OIDC), no NPM_TOKEN (#1056)
+
 ## [2.76.60] — 2026-11-24
 
 ### Fixed
