@@ -624,7 +624,7 @@ and `.github/workflows/release.yml` does the rest:
 **Required secrets** (configured in GitHub → Settings → Secrets and variables → Actions):
 
 - **npm needs no secret**: trusted publishing (OIDC). `codeam-cli` and `@codeam/shared` each trust this repo's `release.yml` on npmjs.com with **npm publish** AND **npm dist-tag** allowed (the second is off by default, and the `gate` job needs it). Needs `id-token: write`, Node ≥ 22.14 and npm ≥ 11.21 in those jobs. Renaming `release.yml` breaks the trust. A new trust configuration expires unless it publishes within 2 days
-- `VSCE_PAT` — Azure DevOps personal access token for the VS Code Marketplace
+- **The VS Code Marketplace needs no secret either**: trusted publishing (`vsce publish --oidc`). The publisher `CodeAgentMobile` trusts this repo's `release.yml` (https://marketplace.visualstudio.com/manage → Trusted Publishing)
 - `OVSX_TOKEN` — Open VSX token for the Cursor/Windsurf store
 - `JETBRAINS_MARKETPLACE_TOKEN` — JetBrains Hub permanent token (https://plugins.jetbrains.com/author/me/tokens). Auto-injected as `PUBLISH_TOKEN` env var that the Gradle plugin reads.
 
@@ -659,7 +659,7 @@ Dependabot runs weekly for npm (per app), Gradle (jetbrains-plugin), and GitHub 
 - **TypeScript** — target ES2022, module ESNext, moduleResolution "bundler" for the shared package and VS Code plugin; CLI uses CommonJS for Node.
 - **ESLint** — `@typescript-eslint/no-explicit-any`: error. `no-console`: only `console.warn` / `console.error` allowed. Unused variables OK if prefixed `_`. JetBrains plugin (`apps/jetbrains-plugin/`) is excluded from ESLint.
 - **EditorConfig** — LF line endings; 4-space indent for Kotlin/Gradle, 2-space for everything else.
-- **Node** — `.nvmrc` pins Node 20 (required by `@vscode/vsce@2.32+`). The CLI's runtime `engines.node` remains `>=18` — end users can still run Node 18; 20 is a build-time requirement only.
+- **Node** — `.nvmrc` pins Node 20. Packaging the VS Code extension needs Node ≥ 22 (`@vscode/vsce` 4), and its CI and release jobs use 22. The CLI's runtime `engines.node` remains `>=18` — end users can still run Node 18; 20 is a build-time requirement only.
 
 ### Typing rules — non-negotiable
 
