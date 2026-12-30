@@ -9,6 +9,15 @@ import { isOwnerOnly } from '../src/lib/restrict-to-owner';
 // (file, args, options, callback) Node signature.
 const execFileCalls: Array<{ file: string; args: string[]; options: Record<string, unknown> }> = [];
 let execFileBehavior: 'ok' | 'fail' = 'ok';
+/** What the clone's credentials file held while git ran (null = no such file). */
+let credentialsDuringClone: { text: string; ownerOnly: boolean } | null = null;
+
+/** The git subcommand, past any leading `-C <dir>` / `-c <key=value>`. */
+function subcommandOf(args: string[]): string {
+  let i = 0;
+  while (args[i] === '-C' || args[i] === '-c') i += 2;
+  return args[i];
+}
 
 // Only `execFile` (git) is faked; `execFileSync` passes through to the real
 // module so restrictToOwner/isOwnerOnly can run the real `icacls` on Windows
@@ -23,18 +32,24 @@ vi.mock('node:child_process', async (importOriginal) => ({
     callback: (err: Error | null, out: { stdout: string; stderr: string }) => void,
   ) => {
     execFileCalls.push({ file, args, options });
+    if (subcommandOf(args) === 'clone') {
+      const cred = `${args[args.length - 1]}.credentials`;
+      credentialsDuringClone = fs.existsSync(cred)
+        ? { text: fs.readFileSync(cred, 'utf8'), ownerOnly: isOwnerOnly(cred) }
+        : null;
+    }
     if (execFileBehavior === 'fail') {
-      // Only the clone fails; surface the full clone URL so we prove it's masked.
-      if (args[0] === 'clone') {
+      // Only the clone fails; surface the token itself so we prove it's masked.
+      if (subcommandOf(args) === 'clone') {
         const url = args[args.length - 2];
-        callback(new Error(`fatal: could not read from ${url}`), { stdout: '', stderr: '' });
+        callback(new Error(`fatal: could not read from ${url} with ghs_SUPERSECRET`), { stdout: '', stderr: '' });
         return;
       }
     }
     // Simulate a successful `git clone` by creating the dest .git dir. Other
     // subcommands (config / remote set-url, issued by configureGitCredentials)
     // just record + succeed.
-    if (args[0] === 'clone') {
+    if (subcommandOf(args) === 'clone') {
       const dest = args[args.length - 1];
       fs.mkdirSync(path.join(dest, '.git'), { recursive: true });
     }
@@ -43,12 +58,10 @@ vi.mock('node:child_process', async (importOriginal) => ({
 }));
 
 /**
- * Filter helper: the git subcommands prepareWorkspace issued, by name. Skips a
- * leading `-C <dir>` so `git -C <dir> config …` matches `config`.
+ * Filter helper: the git subcommands prepareWorkspace issued, by name.
  */
 function gitCalls(sub: string): Array<{ file: string; args: string[] }> {
-  const subcommand = (args: string[]): string => (args[0] === '-C' ? args[2] : args[0]);
-  return execFileCalls.filter((c) => c.file === 'git' && subcommand(c.args) === sub);
+  return execFileCalls.filter((c) => c.file === 'git' && subcommandOf(c.args) === sub);
 }
 
 import {
@@ -64,6 +77,7 @@ let origUserProfile: string | undefined;
 beforeEach(() => {
   execFileCalls.length = 0;
   execFileBehavior = 'ok';
+  credentialsDuringClone = null;
   tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'codeam-ws-home-'));
   origHome = process.env.HOME;
   origUserProfile = process.env.USERPROFILE;
@@ -82,64 +96,53 @@ afterEach(() => {
   }
 });
 
-describe('repoCloneUrl — token embedding', () => {
-  it('embeds an x-access-token URL for a GitHub owner/repo when a token is present', () => {
-    expect(repoCloneUrl('owner/repo', 'ghs_TOKEN')).toBe(
-      'https://x-access-token:ghs_TOKEN@github.com/owner/repo.git',
-    );
-  });
-
-  it('embeds the token into a https github.com URL too', () => {
-    expect(repoCloneUrl('https://github.com/owner/repo.git', 'ghs_TOKEN')).toBe(
-      'https://x-access-token:ghs_TOKEN@github.com/owner/repo.git',
-    );
-  });
-
-  it('falls back to a plain https URL with no token', () => {
-    expect(repoCloneUrl('owner/repo')).toBe('https://github.com/owner/repo.git');
-  });
-
-  it('does not embed a github token for a non-GitHub host', () => {
-    expect(repoCloneUrl('https://gitlab.com/owner/repo.git', 'ghs_TOKEN')).toBe(
-      'https://gitlab.com/owner/repo.git',
-    );
-  });
-
-  it('embeds an oauth2 URL for a GitLab project (nested group) when provider is gitlab', () => {
-    expect(repoCloneUrl('group/sub/web', 'glpat_T', 'gitlab')).toBe(
-      'https://oauth2:glpat_T@gitlab.com/group/sub/web.git',
-    );
-  });
-
-  it('embeds the token into a https gitlab.com URL under the gitlab provider', () => {
-    expect(repoCloneUrl('https://gitlab.com/group/sub/web.git', 'glpat_T', 'gitlab')).toBe(
-      'https://oauth2:glpat_T@gitlab.com/group/sub/web.git',
-    );
-  });
-
-  it('falls back to a plain gitlab.com URL with no token', () => {
-    expect(repoCloneUrl('group/web', undefined, 'gitlab')).toBe(
-      'https://gitlab.com/group/web.git',
-    );
+describe('repoCloneUrl — an https URL that never carries a token', () => {
+  it.each([
+    ['owner/repo', 'github', 'https://github.com/owner/repo.git'],
+    ['https://github.com/owner/repo.git', 'github', 'https://github.com/owner/repo.git'],
+    ['https://gitlab.com/owner/repo.git', 'github', 'https://gitlab.com/owner/repo.git'],
+    ['group/sub/web', 'gitlab', 'https://gitlab.com/group/sub/web.git'],
+    ['https://gitlab.com/group/sub/web.git', 'gitlab', 'https://gitlab.com/group/sub/web.git'],
+  ] as const)('%s (%s)', (ref, provider, url) => {
+    expect(repoCloneUrl(ref, provider)).toBe(url);
   });
 });
 
 describe('prepareWorkspace — clone auth + no-hang env', () => {
-  it('clones with the token-bearing URL AND a non-interactive git env when cloneToken is present', async () => {
+  it('clones a private repo with the token in a 0600 file, never in argv, and a non-interactive git env', async () => {
     await prepareWorkspace('owner/repo', 'deploy-A', 'ghs_TOKEN');
 
-    const clones = execFileCalls.filter((c) => c.file === 'git' && c.args[0] === 'clone');
+    const clones = execFileCalls.filter(
+      (c) => c.file === 'git' && subcommandOf(c.args) === 'clone',
+    );
     expect(clones).toHaveLength(1);
     const call = clones[0];
-    // The clone URL is the token-bearing one.
-    const url = call.args[call.args.length - 2];
-    expect(url).toBe('https://x-access-token:ghs_TOKEN@github.com/owner/repo.git');
+    expect(call.args[call.args.length - 2]).toBe('https://github.com/owner/repo.git');
+    // argv (and any env) is where another user of the machine could read it.
+    for (const c of execFileCalls) {
+      expect(c.args.join(' ')).not.toContain('ghs_TOKEN');
+    }
+    expect(JSON.stringify(call.options.env)).not.toContain('ghs_TOKEN');
+    expect(credentialsDuringClone).toEqual({
+      text: 'https://x-access-token:ghs_TOKEN@github.com\n',
+      ownerOnly: true,
+    });
+    // Gone once the clone is over.
+    expect(fs.readdirSync(path.join(os.homedir(), '.codeam', 'self-hosted'))).toEqual(['deploy-A']);
 
     // Non-interactive env so a bad/missing credential FAILS FAST, never hangs.
     const env = call.options.env as NodeJS.ProcessEnv;
     expect(env.GIT_TERMINAL_PROMPT).toBe('0');
     expect(env.GIT_ASKPASS).toBe('');
     expect(env.GCM_INTERACTIVE).toBe('never');
+  });
+
+  it('authenticates a GitLab clone as oauth2, and keeps a GitHub token away from another host', async () => {
+    await prepareWorkspace('group/sub/web', 'deploy-gl', 'glpat_T', 'gitlab');
+    expect(credentialsDuringClone?.text).toBe('https://oauth2:glpat_T@gitlab.com\n');
+
+    await prepareWorkspace('https://gitlab.com/owner/repo.git', 'deploy-other', 'ghs_TOKEN');
+    expect(credentialsDuringClone).toBeNull();
   });
 
   it('installs a persistent workspace-local credential helper + strips the token from origin', async () => {
@@ -176,7 +179,7 @@ describe('prepareWorkspace — clone auth + no-hang env', () => {
   it('still sets the non-interactive env when no cloneToken is supplied (and configures NO helper)', async () => {
     await prepareWorkspace('owner/repo', 'deploy-B');
 
-    const clone = execFileCalls.find((c) => c.args[0] === 'clone')!;
+    const clone = execFileCalls.find((c) => subcommandOf(c.args) === 'clone')!;
     const env = clone.options.env as NodeJS.ProcessEnv;
     expect(env.GIT_TERMINAL_PROMPT).toBe('0');
     expect(env.GIT_ASKPASS).toBe('');
@@ -201,6 +204,8 @@ describe('prepareWorkspace — clone auth + no-hang env', () => {
     expect(thrown!.message).not.toContain('ghs_SUPERSECRET');
     expect(thrown!.message).toContain('***');
     expect(thrown!.message).toContain('github.com/owner/repo.git');
+    // A failed clone leaves no credentials behind either.
+    expect(fs.readdirSync(path.join(os.homedir(), '.codeam', 'self-hosted'))).toEqual([]);
   });
 
   it('returns an absolute path verbatim without cloning', async () => {

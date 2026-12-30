@@ -626,7 +626,7 @@ export async function start(requestedAgent?: AgentId, presetSession?: SavedSessi
   // rather than silently degrade — falling back to PTY is impossible
   // now that the TUI spawn surface for these agents is gone.
   //
-  // Agents WITHOUT an adapter (aider, cursor, coderabbit) keep using
+  // Agents WITHOUT an adapter (aider, coderabbit) keep using
   // the generic PTY runtime below.
   //
   // Keep the machine awake for the LIFETIME of this local session: a local

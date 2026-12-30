@@ -26,7 +26,7 @@ import type { AgentStrategy, RuntimeStrategy, DeployStrategy } from './strategy'
  * `createInteractiveAgentStrategy`. Their TUI-parsing methods are
  * inert stubs now that the React-Ink / ratatui parsers are gone.
  *
- * aider / cursor / coderabbit have no ACP adapter and DO spawn over
+ * aider / coderabbit have no ACP adapter and DO spawn over
  * the PTY runtime built here.
  */
 const runtimeBuilders: Partial<Record<AgentId, (os: OsStrategy) => AgentStrategy>> = {

@@ -4,7 +4,7 @@ import type { RuntimeStrategy } from '../agents/strategy';
  * The baton can only engage for an agent that persists a RESUMABLE per-session
  * transcript: the LOCAL_DRIVE mirror tails it, and Take Control resumes the SAME
  * conversation over ACP. `resolveHistoryFile` is the capability marker —
- * implemented by claude, codex, cursor, and kimi; NOT by gemini/aider (no resume,
+ * implemented by claude, codex, cursor, kimi and gemini; NOT by aider (no resume,
  * no tail-able file). Agents that fail this run as plain native/ACP sessions with
  * NO Take Control affordance, instead of a mirror that silently shows nothing.
  *

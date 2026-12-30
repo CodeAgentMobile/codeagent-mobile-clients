@@ -25,7 +25,7 @@ import { log } from '../services/logger';
  *      if NEITHER resolves, run the consented OS installer (`install-bd`) and
  *      re-probe. We do NOT silently skip on a missing binary.
  *   2. init the HOME brain (idempotent) — `bd init --skip-agents --skip-hooks
- *      --non-interactive` rooted at `~/.beads` (addressed via `BEADS_DIR`).
+ *      --non-interactive` rooted at `~/.beads` (resolved from the cwd; `BEADS_DIR` is never set).
  *        • NO `--global`: `--global` requires shared-server mode, which needs a
  *          standalone `dolt` binary on PATH that the bundled bd does not ship.
  *          The embedded home brain needs no external dolt.

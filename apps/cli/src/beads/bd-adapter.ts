@@ -23,8 +23,8 @@ import { isSchemaSkew } from './schema-migrate';
  *      the caller, not here; `resolveBinary()` simply returns null so the
  *      caller can offer the installer.
  *
- * All bd state lives in the home-level "brain" at `~/.beads`, addressed via the
- * `BEADS_DIR` env var bd reads, and served by ONE shared `dolt sql-server`.
+ * All bd state lives in the home-level "brain" at `~/.beads`, resolved from the
+ * cwd (never set `BEADS_DIR`, see `run`), and served by ONE shared `dolt sql-server`.
  *
  * CORRECTION (spec §3c, D15 — supersedes the 2026-06-09 spike): the npm-bundled
  * `@beads/bd` is the SERVER-mode build, NOT an embedded engine. Every DB
@@ -60,8 +60,7 @@ export interface BdAdapterOptions {
    */
   binaryPath?: string;
   /**
-   * The home brain directory bd addresses via `BEADS_DIR`. Defaults to
-   * `~/.beads` (the verified embedded home brain). Tests pass an explicit dir
+   * The home brain directory. Defaults to `~/.beads`. Tests pass an explicit dir
    * so they never touch the real home brain.
    */
   beadsDir?: string;
@@ -216,10 +215,9 @@ export class BdAdapter {
   }
 
   /**
-   * Run an arbitrary bd subcommand against the home brain. `BEADS_DIR` is set
-   * to the configured `beadsDir` (tests) or `~/.beads` (the verified embedded
-   * home brain) so every command resolves to the same single graph regardless
-   * of the process cwd. Returns the raw result; callers decide how to interpret
+   * Run an arbitrary bd subcommand against the brain of `runOpts.cwd`:
+   * the workspace is resolved from the cwd, never from `BEADS_DIR` (see below).
+   * Returns the raw result; callers decide how to interpret
    * exit codes — note bd exits 0 even for some error states (e.g. "no beads
    * database found"), so JSON-parsing callers must also inspect the payload.
    */
