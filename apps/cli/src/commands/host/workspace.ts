@@ -12,15 +12,16 @@
  *
  * Clone auth: when the deploy command carries a short-lived `cloneToken`
  * (a GitHub token minted by the backend) AND the target is a GitHub repo,
- * we clone via `https://x-access-token:<token>@github.com/owner/repo.git`
- * so private repos the box couldn't otherwise read clone cleanly. With no
- * token we fall back to the box's ambient git auth.
+ * git reads it from a 0600 credentials file through its `store` helper, so
+ * private repos the box couldn't otherwise read clone cleanly. The token is
+ * NEVER in the clone URL: an argv is readable by every user of the machine
+ * (`ps`) while git runs. With no token we fall back to the box's ambient git auth.
  *
  * In ALL cases git runs with `GIT_TERMINAL_PROMPT=0` (and friends) so a
  * missing or invalid credential FAILS FAST instead of hanging forever on
  * an interactive credential prompt — the original "deploy hangs silently"
- * bug. The token is NEVER logged: any thrown error has the token-bearing
- * URL masked before it propagates.
+ * bug. The token is NEVER logged: any thrown error is masked before it
+ * propagates.
  */
 
 import * as fs from 'node:fs';
@@ -116,37 +117,56 @@ function gitlabProjectPath(repoRef: string): string | null {
 
 /**
  * Normalise an `owner/repo` (GitHub) or `group/sub/project` (GitLab) ref into
- * an https clone URL. When a `cloneToken` is supplied it's embedded so a
- * private repo clones cleanly — as `x-access-token:<t>@github.com` for GitHub,
- * `oauth2:<t>@gitlab.com` for GitLab (GitLab's documented OAuth clone form).
+ * an https clone URL. Never carries a token (see `credentialLine`).
  */
-export function repoCloneUrl(
-  repoRef: string,
-  cloneToken?: string,
-  provider: RepoProvider = 'github',
-): string {
+export function repoCloneUrl(repoRef: string, provider: RepoProvider = 'github'): string {
   const trimmed = repoRef.trim();
   if (provider === 'gitlab') {
     const glPath = gitlabProjectPath(trimmed);
-    if (glPath) {
-      return cloneToken
-        ? `https://oauth2:${cloneToken}@gitlab.com/${glPath}.git`
-        : `https://gitlab.com/${glPath}.git`;
-    }
+    if (glPath) return `https://gitlab.com/${glPath}.git`;
     if (/^https?:\/\//.test(trimmed) || trimmed.startsWith('git@')) return trimmed;
   }
-  if (cloneToken) {
-    const gh = githubOwnerRepo(trimmed);
-    if (gh) {
-      return `https://x-access-token:${cloneToken}@github.com/${gh.owner}/${gh.repo}.git`;
-    }
-  }
+  const gh = githubOwnerRepo(trimmed);
+  if (gh) return `https://github.com/${gh.owner}/${gh.repo}.git`;
   if (/^https?:\/\//.test(trimmed) || trimmed.startsWith('git@')) return trimmed;
   // `owner/repo` shorthand.
   return `https://github.com/${trimmed.replace(/\.git$/, '')}.git`;
 }
 
-/** Mask a token-bearing clone URL so it never reaches a log or error message. */
+/**
+ * The git credential-store line that authenticates `repoRef` with `cloneToken`, or null when the
+ * token is not for that host. GitHub takes `x-access-token:<t>`, GitLab `oauth2:<t>` (its
+ * documented OAuth clone form).
+ */
+function credentialLine(
+  repoRef: string,
+  cloneToken: string,
+  provider: RepoProvider,
+): string | null {
+  const ref = repoRef.trim();
+  if (provider === 'gitlab') {
+    return gitlabProjectPath(ref) ? `https://oauth2:${cloneToken}@gitlab.com\n` : null;
+  }
+  return githubOwnerRepo(ref) ? `https://x-access-token:${cloneToken}@github.com\n` : null;
+}
+
+/** Write a git credentials file only its owner can read. */
+function writeCredentialFile(file: string, line: string): void {
+  fs.writeFileSync(file, line, { mode: 0o600 });
+  restrictToOwner(file);
+}
+
+/**
+ * The `credential.helper` value that reads `file`. Forward slashes: git config treats backslashes
+ * as escapes, so a Windows path would be mangled; git accepts `/` on every OS. Quoted: git runs the
+ * helper through a shell, and a home directory may contain spaces.
+ */
+function storeHelper(file: string): string {
+  const posix = file.split(path.sep).join('/');
+  return `store --file='${posix.replace(/'/g, `'\\''`)}'`;
+}
+
+/** Mask a credential-bearing clone URL so it never reaches a log or error message. */
 function maskCloneUrl(url: string): string {
   return url.replace(/(https?:\/\/)[^@/]+@/, '$1***@');
 }
@@ -202,18 +222,14 @@ export async function configureGitCredentials(
   provider: RepoProvider = 'github',
 ): Promise<void> {
   const isGitlab = provider === 'gitlab';
-  // Only proceed for a recognised repo target of this provider.
-  if (isGitlab ? !gitlabProjectPath(repoRef.trim()) : !githubOwnerRepo(repoRef.trim())) return;
   if (!cloneToken) return;
+  // Only proceed for a recognised repo target of this provider.
+  const credLine = credentialLine(repoRef, cloneToken, provider);
+  if (!credLine) return;
 
   const credFile = path.join(dest, '.git', 'codeam-credentials');
   // 0600 credentials file holding the token, inside .git (never committed/pushed).
-  // GitLab clones over HTTPS as `oauth2:<token>`; GitHub as `x-access-token:<token>`.
-  const credLine = isGitlab
-    ? `https://oauth2:${cloneToken}@gitlab.com\n`
-    : `https://x-access-token:${cloneToken}@github.com\n`;
-  fs.writeFileSync(credFile, credLine, { mode: 0o600 });
-  restrictToOwner(credFile);
+  writeCredentialFile(credFile, credLine);
 
   const env = nonInteractiveGitEnv();
   const git = (args: string[]): Promise<unknown> =>
@@ -221,22 +237,17 @@ export async function configureGitCredentials(
 
   // Reset this repo's helper chain, then point it at our scoped store file.
   // An empty value clears any inherited helper so OURS is authoritative here.
-  // Use a FORWARD-SLASH path: git config treats backslashes as escapes, so a
-  // Windows path (`C:\Users\…`) in `--file=` is mangled and the store helper
-  // silently can't find the file (git then prompts and push/pull fail). Git
-  // accepts forward slashes on every OS, so this is the OS-agnostic form.
-  const credFilePosix = credFile.split(path.sep).join('/');
   await git(['config', '--local', '--replace-all', 'credential.helper', '']).catch(() => {});
   await git([
     'config',
     '--local',
     '--add',
     'credential.helper',
-    `store --file=${credFilePosix}`,
+    storeHelper(credFile),
   ]).catch(() => {});
-  // Strip the token from the remote URL — the helper supplies it now, and the
-  // remote should never carry a secret that ends up in logs / `git remote -v`.
-  await git(['remote', 'set-url', 'origin', repoCloneUrl(repoRef, undefined, provider)]).catch(() => {});
+  // Clones made before 2.76.62 carry the token in their remote URL: the helper
+  // supplies it now, and a remote must never hold a secret.
+  await git(['remote', 'set-url', 'origin', repoCloneUrl(repoRef, provider)]).catch(() => {});
 
   // Commit identity: without user.name/user.email, `git commit` aborts ("Please
   // tell me who you are"), so the agent's push would have nothing to send. Set
@@ -298,27 +309,36 @@ export async function prepareWorkspace(
     return dest;
   }
   fs.mkdirSync(selfHostedWorkspaceRoot(), { recursive: true, mode: 0o700 });
-  const cloneUrl = repoCloneUrl(repoOrPath, cloneToken, provider);
+  const cloneUrl = repoCloneUrl(repoOrPath, provider);
   // A specific branch (e.g. a PR head branch for an agent review) is a shallow
   // single-branch clone; absent ⇒ the repo's default branch. `--branch` accepts a
   // branch name or tag; a bad ref surfaces as the clone error below.
   const cloneArgs = branch
     ? ['clone', '--depth', '1', '--branch', branch, cloneUrl, dest]
     : ['clone', '--depth', '1', cloneUrl, dest];
+  // The token reaches git through a file, never argv. It cannot live in `dest` yet (git wants that
+  // empty), so it sits beside it and goes away with the clone. `-c` is not saved in the new repo.
+  const credLine = cloneToken ? credentialLine(repoOrPath, cloneToken, provider) : null;
+  const credFile = `${dest}.credentials`;
+  const authArgs = credLine
+    ? ['-c', 'credential.helper=', '-c', `credential.helper=${storeHelper(credFile)}`]
+    : [];
   try {
-    await execFileP('git', cloneArgs, {
+    if (credLine) writeCredentialFile(credFile, credLine);
+    await execFileP('git', [...authArgs, ...cloneArgs], {
       timeout: 120_000,
       maxBuffer: 16 * 1024 * 1024,
       env: nonInteractiveGitEnv(),
     });
   } catch (err) {
-    // Re-throw with the token-bearing URL masked so nothing logs the token.
+    // Re-throw masked: the ref itself may be a URL with credentials in it.
     const reason = err instanceof Error ? err.message : String(err);
     throw new Error(`git clone failed for ${maskCloneUrl(cloneUrl)}: ${maskToken(reason, cloneToken)}`);
+  } finally {
+    fs.rmSync(credFile, { force: true });
   }
   // Install a persistent, workspace-local git credential helper so the agent's
-  // later `git pull` / `git push` authenticate even after the token would have
-  // expired from the (now stripped) remote URL — the "access denied" fix.
+  // later `git pull` / `git push` authenticate too — the "access denied" fix.
   if (cloneToken) await configureGitCredentials(dest, repoOrPath, cloneToken, provider);
   return dest;
 }

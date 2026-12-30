@@ -49,6 +49,18 @@ describe('configureGitCredentials — real git (push/pull auth persists)', () =>
     fs.rmSync(repo, { recursive: true, force: true });
   });
 
+  it('still resolves the token when the workspace path has a space and an apostrophe', async () => {
+    const odd = path.join(repo, "o'dev box");
+    execFileSync('git', ['init', '-q', odd]);
+    await configureGitCredentials(odd, 'owner/repo', 'ghs_SHORTLIVED');
+    const filled = execFileSync('git', ['-C', odd, 'credential', 'fill'], {
+      input: 'protocol=https\nhost=github.com\n\n',
+      encoding: 'utf8',
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+    });
+    expect(filled).toContain('password=ghs_SHORTLIVED');
+  });
+
   it('points git at a 0600 store file with the token and strips the token from origin', async () => {
     await configureGitCredentials(repo, 'owner/repo', 'ghs_SHORTLIVED');
 

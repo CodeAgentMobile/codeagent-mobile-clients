@@ -278,8 +278,8 @@ export function normalizeDetectionForSpawn(
   cwd: string,
 ): PreviewDetection {
   // pnpm/bun can't run the dev server on the codespace runtime: pnpm ≥10
-  // needs Node ≥22.13 (it imports node:sqlite) while codespaces ship Node 20,
-  // and bun is often absent. The agent detection / saved `.codeam/preview.json`
+  // needs Node ≥22.13 (it imports node:sqlite), which a user's own devcontainer
+  // or machine may not have, and bun is often absent. The agent detection / saved `.codeam/preview.json`
   // may still carry `pnpm dev` (verified live: BOOT_SEQUENCE "pnpm dev" hung,
   // then ERR_SPAWN_FAILED). Rewrite the script run to npm — it always ships
   // with Node and reads the same package.json scripts. yarn is left alone

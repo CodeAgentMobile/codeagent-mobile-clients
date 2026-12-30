@@ -29,8 +29,9 @@ import path from 'path';
  *   else
  *
  * Why npm for pnpm/bun/default instead of the project's own PM:
- *   - pnpm ≥10 requires Node ≥22.13 (it imports `node:sqlite`), but
- *     codespaces ship Node 20 — `pnpm install` then crashes with
+ *   - pnpm ≥10 requires Node ≥22.13 (it imports `node:sqlite`). The prebaked
+ *     image ships Node 22, but a user's own devcontainer or machine may be
+ *     older — `pnpm install` then crashes with
  *     ERR_UNKNOWN_BUILTIN_MODULE, node_modules never gets created, and
  *     `next dev` dies with "next: not found" (the stuck-preview /
  *     ERR_SPAWN_FAILED report). bun is often simply absent. Trying them
