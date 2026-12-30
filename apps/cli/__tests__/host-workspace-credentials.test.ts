@@ -52,6 +52,9 @@ describe('configureGitCredentials — real git (push/pull auth persists)', () =>
   it('still resolves the token when the workspace path has a space and an apostrophe', async () => {
     const odd = path.join(repo, "o'dev box");
     execFileSync('git', ['init', '-q', odd]);
+    // With an identity set, nothing is looked up on GitHub.
+    git(odd, 'config', 'user.email', 'test@codeam.dev');
+    git(odd, 'config', 'user.name', 'codeam-test');
     await configureGitCredentials(odd, 'owner/repo', 'ghs_SHORTLIVED');
     const filled = execFileSync('git', ['-C', odd, 'credential', 'fill'], {
       input: 'protocol=https\nhost=github.com\n\n',
