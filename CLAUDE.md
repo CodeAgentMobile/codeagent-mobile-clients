@@ -659,7 +659,7 @@ Dependabot runs weekly for npm (per app), Gradle (jetbrains-plugin), and GitHub 
 - **TypeScript** — target ES2022, module ESNext, moduleResolution "bundler" for the shared package and VS Code plugin; CLI uses CommonJS for Node.
 - **ESLint** — `@typescript-eslint/no-explicit-any`: error. `no-console`: only `console.warn` / `console.error` allowed. Unused variables OK if prefixed `_`. JetBrains plugin (`apps/jetbrains-plugin/`) is excluded from ESLint.
 - **EditorConfig** — LF line endings; 4-space indent for Kotlin/Gradle, 2-space for everything else.
-- **Node** — `.nvmrc` pins Node 20 (required by `@vscode/vsce@2.32+`). The CLI's runtime `engines.node` remains `>=18` — end users can still run Node 18; 20 is a build-time requirement only.
+- **Node** — `.nvmrc` pins Node 20. Packaging the VS Code extension needs Node ≥ 22 (`@vscode/vsce` 4), and its CI and release jobs use 22. The CLI's runtime `engines.node` remains `>=18` — end users can still run Node 18; 20 is a build-time requirement only.
 
 ### Typing rules — non-negotiable
 

@@ -682,13 +682,12 @@ jobs:
       # Auth: Marketplace trusted publishing. The publisher CodeAgentMobile
       # trusts this repo's `release.yml` (marketplace.visualstudio.com/manage →
       # Trusted Publishing). Azure retires the global PATs this used on
-      # 2027-01-27. `--oidc` needs vsce >= 4.0 and Node >= 22, so only this
-      # step runs v4; packaging keeps the version pinned in apps/vsc-plugin.
+      # 2027-01-27. `--oidc` needs vsce >= 4.0 and Node >= 22.
       - name: Publish VS Code plugin to Marketplace
         working-directory: apps/vsc-plugin
         run: |
           set +e
-          OUT=$(npx --yes @vscode/vsce@4.1.1 publish --no-dependencies --oidc \
+          OUT=$(npx --no-install @vscode/vsce publish --no-dependencies --oidc \
             --packagePath "codeagent-mobile-${{ needs.setup.outputs.version }}.vsix" 2>&1)
           CODE=$?
           echo "$OUT"
