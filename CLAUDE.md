@@ -623,7 +623,7 @@ and `.github/workflows/release.yml` does the rest:
 
 **Required secrets** (configured in GitHub → Settings → Secrets and variables → Actions):
 
-- `NPM_TOKEN` — an npmjs.com *Automation* access token with publish scope on `codeam-cli` **and the `@codeam` npm scope** (the tag pipeline also publishes `@codeam/shared`; the `publish-shared` job fails — without blocking client publishes — if the token lacks scope rights)
+- **npm needs no secret**: trusted publishing (OIDC). `codeam-cli` and `@codeam/shared` each trust this repo's `release.yml` on npmjs.com with **npm publish** AND **npm dist-tag** allowed (the second is off by default, and the `gate` job needs it). Needs `id-token: write`, Node ≥ 22.14 and npm ≥ 11.21 in those jobs. Renaming `release.yml` breaks the trust. A new trust configuration expires unless it publishes within 2 days
 - `VSCE_PAT` — Azure DevOps personal access token for the VS Code Marketplace
 - `OVSX_TOKEN` — Open VSX token for the Cursor/Windsurf store
 - `JETBRAINS_MARKETPLACE_TOKEN` — JetBrains Hub permanent token (https://plugins.jetbrains.com/author/me/tokens). Auto-injected as `PUBLISH_TOKEN` env var that the Gradle plugin reads.
