@@ -82,7 +82,9 @@ function mockVersions(versions: Record<string, string | null | (() => string | n
     _opts: unknown,
     cb: (err: Error | null, stdout: string, stderr: string) => void,
   ) => {
-    const key = Object.keys(versions).find((k) => bin === k || bin.endsWith(k));
+    // The cache path is built with `path.join`, so it has backslashes on Windows.
+    const posixBin = bin.replaceAll('\\', '/');
+    const key = Object.keys(versions).find((k) => posixBin.endsWith(k));
     const raw = key === undefined ? null : versions[key];
     const v = typeof raw === 'function' ? raw() : raw;
     if (v === null) cb(new Error('spawn ENOEXEC'), '', '');
