@@ -61,7 +61,8 @@ afterEach(async () => {
   preview.activePreviews.clear();
   if (savedUnbuffered === undefined) delete process.env.PYTHONUNBUFFERED;
   else process.env.PYTHONUNBUFFERED = savedUnbuffered;
-  fs.rmSync(root, { recursive: true, force: true });
+  // Windows keeps the server's working directory locked for a moment after the kill.
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 
 describe.skipIf(!hasPython3())('static site served by python3 -m http.server', () => {
