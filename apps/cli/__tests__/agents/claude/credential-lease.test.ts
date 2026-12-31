@@ -215,7 +215,8 @@ describe('Claude credential lease (codeagent-3570)', () => {
     expect(written.mcpOAuth).toEqual({ srv: { token: 'x' } });
     expect(written.claudeAiOauth.subscriptionType).toBe('max');
     expect(written.claudeAiOauth.refreshToken).toBe('rt-2');
-    expect(fs.statSync(box.file).mode & 0o777).toBe(0o600);
+    // Windows has no POSIX mode bits.
+    if (process.platform !== 'win32') expect(fs.statSync(box.file).mode & 0o777).toBe(0o600);
   });
 
   it('leases on agent activity only while a turn runs', async () => {
